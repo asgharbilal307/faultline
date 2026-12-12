@@ -1,0 +1,11 @@
+# argo/argo-rollouts
+controller:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+dashboard:
+  enabled: true # UI on port 3100, useful for demos

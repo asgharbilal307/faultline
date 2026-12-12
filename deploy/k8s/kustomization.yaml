@@ -1,0 +1,7 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# The model server is applied separately (scripts/deploy.sh) because it needs a
+# registered model version and the Argo Rollouts CRDs first.
+resources:
+  - namespace.yaml
+  - mlflow.yaml

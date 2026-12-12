@@ -1,0 +1,75 @@
+# The model server runs as an Argo Rollout, not a Deployment, so a new model
+# version goes out as a canary. With no traffic router, the canary share comes
+# from the replica ratio: 1 of 4 pods = 25%.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: model-server
+  namespace: faultline
+spec:
+  replicas: 4
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: model-server
+  strategy:
+    canary:
+      steps:
+        - setWeight: 25
+        - pause: {} # Phase 1: wait for a manual promote. Phase 3 replaces this with analysis.
+        - setWeight: 50
+        - pause: { duration: 60s }
+  template:
+    metadata:
+      labels:
+        app: model-server
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+    spec:
+      containers:
+        - name: model-server
+          image: faultline/model-server:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            # Keep MODEL_URI as env[0]: scripts/canary.sh patches it by index.
+            - name: MODEL_URI
+              value: models:/bike-demand/1
+            - name: MLFLOW_TRACKING_URI
+              value: http://mlflow.faultline.svc.cluster.local:5000
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 160Mi
+            limits:
+              memory: 400Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: model-server
+  namespace: faultline
+spec:
+  selector:
+    app: model-server
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

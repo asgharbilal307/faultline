@@ -1,0 +1,3 @@
+# metrics-server/metrics-server. kind's kubelet uses self-signed certificates.
+args:
+  - --kubelet-insecure-tls

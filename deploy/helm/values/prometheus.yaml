@@ -1,0 +1,23 @@
+# prometheus-community/prometheus, trimmed for a laptop.
+# Pods with prometheus.io/scrape: "true" annotations are scraped by the chart's default config.
+alertmanager:
+  enabled: false
+prometheus-pushgateway:
+  enabled: false
+prometheus-node-exporter:
+  enabled: false
+kube-state-metrics:
+  enabled: true
+server:
+  retention: 2d
+  persistentVolume:
+    enabled: false # data is disposable; each benchmark run starts clean
+  global:
+    scrape_interval: 15s
+    evaluation_interval: 15s
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 768Mi
