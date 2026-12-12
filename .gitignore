@@ -1,0 +1,54 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ML artifacts and experiment data
+mlruns/
+mlartifacts/
+models/
+artifacts/
+data/
+*.pkl
+*.joblib
+*.skops
+*.onnx
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs and temporary files
+*.log
+*.tmp
+.DS_Store
+
+# IDE settings
+.idea/
+.vscode/
+
+# Build files
+build/
+dist/
+
+# Keep reports directory
+reports/*
+!reports/.gitkeep
