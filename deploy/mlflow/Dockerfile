@@ -3,7 +3,9 @@
 FROM python:3.12-slim
 
 ARG MLFLOW_VERSION=3.18.1
-ENV PIP_NO_CACHE_DIR=1 MLFLOW_DISABLE_AGENT_HINT=1
+ENV PIP_NO_CACHE_DIR=1 \
+    MLFLOW_DISABLE_AGENT_HINT=1 \
+    MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false
 RUN pip install "mlflow==${MLFLOW_VERSION}" && useradd --create-home --uid 10001 mlflow \
     && mkdir -p /mlflow && chown mlflow /mlflow
 
