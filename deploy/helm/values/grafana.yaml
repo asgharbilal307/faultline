@@ -8,10 +8,28 @@ datasources:
     apiVersion: 1
     datasources:
       - name: Prometheus
+        uid: prometheus # fixed uid: the dashboard JSON refers to it, so a rebuilt cluster still matches
         type: prometheus
         url: http://prometheus-server.monitoring.svc.cluster.local
         access: proxy
         isDefault: true
+# Dashboards come from deploy/grafana/*.json via a ConfigMap that
+# scripts/setup_cluster.sh creates before installing Grafana.
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: faultline
+        orgId: 1
+        folder: FaultLine
+        type: file
+        disableDeletion: false
+        editable: true # edits in the UI are allowed but lost on rebuild: export and commit them
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana/dashboards/faultline
+dashboardsConfigMaps:
+  faultline: grafana-dashboards-faultline
 resources:
   requests:
     cpu: 50m

@@ -1,4 +1,4 @@
-.PHONY: help dev test lint cluster train deploy canary promote abort status ram ui down
+.PHONY: help dev test lint cluster train deploy canary promote abort status dashboards ram ui down
 
 help:            ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -32,6 +32,9 @@ abort:           ## abort the canary and return to the stable version
 
 status:          ## show rollout status
 	kubectl argo rollouts --context kind-faultline -n faultline get rollout model-server
+
+dashboards:      ## reload Grafana dashboards from deploy/grafana/*.json
+	bash scripts/load_dashboards.sh
 
 ram:             ## record memory use into reports/
 	bash scripts/measure_ram.sh
