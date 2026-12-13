@@ -39,7 +39,7 @@ jobs:
         run: pytest -q
 
   docker:
-    name: Docker Image Build
+    name: Docker Build and Smoke Test
     runs-on: ubuntu-latest
 
     steps:
@@ -55,4 +55,88 @@ jobs:
           context: .
           file: serving/Dockerfile
           push: false
+          load: true
           tags: faultline:ci
+
+      - name: Generate temporary smoke-test model
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            --entrypoint python \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            faultline:ci \
+            -c 'import joblib; from faultline import data; from faultline.train import TrainParams, train; splits = data.time_split(data.make_synthetic(800)); model = train(splits, TrainParams(max_iter=30)).pipeline; joblib.dump(model, "/workspace/smoke-model.joblib")'
+
+      - name: Smoke test serving container
+        run: |
+          set -euo pipefail
+
+          docker run -d \
+            --name faultline-smoke \
+            -p 8080:8080 \
+            -e MODEL_URI=/tmp/model.joblib \
+            -v "$PWD/smoke-model.joblib:/tmp/model.joblib:ro" \
+            faultline:ci
+
+          cleanup() {
+            docker logs faultline-smoke || true
+            docker rm -f faultline-smoke || true
+            rm -f smoke-model.joblib
+          }
+          trap cleanup EXIT
+
+          echo "Waiting for API readiness..."
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/health/ready; then
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "API failed to become ready"
+              exit 1
+            fi
+            sleep 2
+          done
+
+          curl -fsS http://localhost:8080/health/live
+          curl -fsS http://localhost:8080/health/ready
+
+          echo "Sending prediction request..."
+
+          curl -fsS -X POST http://localhost:8080/predict \
+            -H "Content-Type: application/json" \
+            -d '{
+              "instances": [{
+                "season": 3,
+                "yr": 1,
+                "mnth": 7,
+                "hr": 8,
+                "holiday": 0,
+                "weekday": 2,
+                "workingday": 1,
+                "weathersit": 1,
+                "temp": 0.7,
+                "atemp": 0.65,
+                "hum": 0.5,
+                "windspeed": 0.2
+              }]
+            }' | tee /tmp/faultline-prediction.json
+
+          python -c '
+          import json
+          result = json.load(open("/tmp/faultline-prediction.json"))
+          assert len(result["predictions"]) == 1
+          assert isinstance(result["predictions"][0], (int, float))
+          assert result["predictions"][0] >= 0
+          assert result["model_version"] == "model"
+          print("smoke test passed")
+          '
+
+      - name: Build MLflow image
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy/mlflow
+          file: deploy/mlflow/Dockerfile
+          push: false
+          tags: faultline-mlflow:ci
