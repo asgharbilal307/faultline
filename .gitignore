@@ -52,3 +52,6 @@ dist/
 # Keep reports directory
 reports/*
 !reports/.gitkeep
+
+# FaultLine runtime state
+runs/
