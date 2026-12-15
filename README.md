@@ -3,8 +3,10 @@
 FaultLine measures how fast an ML service on Kubernetes notices and recovers from ML-specific
 failures (the kind where the service stays up but predicts wrong) and automates the recovery.
 
-**Status:** Phase 1 (platform baseline). A model trained in-cluster is registered in MLflow,
-served by FastAPI, scraped by Prometheus, and released as an Argo Rollouts canary.
+**Status:** Phase 2 in progress. Phase 1 platform is done: a model trained in-cluster is
+registered in MLflow, served by FastAPI, scraped by Prometheus, and released as an Argo
+Rollouts canary. Phase 2 adds a traffic generator with delayed labels and the first two
+faults (schema change, input drift), controlled by `faultline inject` and `clear`.
 
 ## What runs where
 
