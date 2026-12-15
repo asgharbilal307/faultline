@@ -7,7 +7,7 @@
   "editable": true,
   "graphTooltip": 1,
   "schemaVersion": 42,
-  "version": 1,
+  "version": 2,
   "time": {
     "from": "now-30m",
     "to": "now"
@@ -296,6 +296,61 @@
           "editorMode": "code",
           "expr": "sum by (model_version) (increase(faultline_instances_total[$__range]))",
           "legendFormat": "version {{model_version}}",
+          "range": true,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Mean absolute error on delayed labels by version",
+      "description": "Riders per hour. Labels arrive label_delay seconds after the prediction, so this line lags the traffic. Silent faults (input drift, a bad model) show up here while every health check stays green.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 1,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (model_version) (rate(faultline_label_abs_error_sum[5m])) / sum by (model_version) (rate(faultline_label_abs_error_count[5m]))",
+          "legendFormat": "v{{model_version}} MAE",
           "range": true,
           "refId": "A"
         }
