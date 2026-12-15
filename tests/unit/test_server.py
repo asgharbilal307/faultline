@@ -110,6 +110,31 @@ def test_model_errors_return_500():
         assert 'status="error"' in c.get("/metrics").text
 
 
+def test_feedback_records_error_by_reported_version(pipeline):
+    items = [
+        {"model_version": "fb1", "prediction": 100.0, "label": 80.0},
+        {"model_version": "fb1", "prediction": 10.0, "label": 40.0},
+    ]
+    with client_with(pipeline) as c:
+        assert c.post("/feedback", json={"items": items}).status_code == 204
+        text = c.get("/metrics").text
+    assert 'faultline_label_abs_error_count{model_version="fb1"} 2.0' in text
+    assert 'faultline_label_abs_error_sum{model_version="fb1"} 50.0' in text
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        {"model_version": "x", "prediction": -1.0, "label": 1.0},
+        {"model_version": "", "prediction": 1.0, "label": 1.0},
+        {"model_version": "x", "prediction": 1.0},
+    ],
+)
+def test_bad_feedback_is_rejected(pipeline, item):
+    with client_with(pipeline) as c:
+        assert c.post("/feedback", json={"items": [item]}).status_code == 422
+
+
 @pytest.mark.parametrize(
     "uri,expected",
     [

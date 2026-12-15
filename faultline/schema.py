@@ -33,3 +33,21 @@ class PredictRequest(BaseModel):
 class PredictResponse(BaseModel):
     predictions: list[float]
     model_version: str
+
+
+class LabelFeedback(BaseModel):
+    """The true value for an earlier prediction, sent once it is known.
+
+    The client reports which model version answered. Simplification for the lab: in
+    production you would join a prediction log with a label store instead of trusting it.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    model_version: str = Field(min_length=1, max_length=64)
+    prediction: float = Field(ge=0)
+    label: float = Field(ge=0)
+
+
+class FeedbackRequest(BaseModel):
+    items: list[LabelFeedback] = Field(min_length=1, max_length=1000)

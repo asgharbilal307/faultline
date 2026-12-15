@@ -2,6 +2,7 @@
 
 Endpoints
 - POST /predict       score one or more rows
+- POST /feedback      delayed true labels for earlier predictions
 - GET  /health/live   process is up
 - GET  /health/ready  model is loaded (used by the Kubernetes readiness probe)
 - GET  /metrics       Prometheus metrics
@@ -27,7 +28,7 @@ from fastapi.exceptions import RequestValidationError
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from faultline.data import FEATURES
-from faultline.schema import PredictRequest, PredictResponse
+from faultline.schema import FeedbackRequest, PredictRequest, PredictResponse
 from faultline.serving import metrics
 from faultline.serving.model_loader import LoadedModel, load_model
 
@@ -110,6 +111,15 @@ def create_app(
         metrics.REQUESTS.labels(model.version, "ok").inc()
         metrics.LATENCY.labels(model.version).observe(time.perf_counter() - start)
         return PredictResponse(predictions=preds.round(2).tolist(), model_version=model.version)
+
+    @app.post("/feedback", status_code=204)
+    def feedback(body: FeedbackRequest) -> Response:
+        """Delayed labels. Any pod can record them: the error is labelled by the version
+        that made the prediction, not by the pod that receives the label."""
+        for item in body.items:
+            error = abs(item.prediction - item.label)
+            metrics.LABEL_ABS_ERROR.labels(item.model_version).observe(error)
+        return Response(status_code=204)
 
     return app
 

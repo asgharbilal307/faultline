@@ -35,6 +35,13 @@ INSTANCES = Counter(
     ["model_version"],
 )
 
+LABEL_ABS_ERROR = Histogram(
+    "faultline_label_abs_error",
+    "Absolute error |prediction - label|, recorded when the delayed label arrives",
+    ["model_version"],
+    buckets=(5, 10, 25, 50, 75, 100, 150, 200, 300, 500, 1000),
+)
+
 MODEL_INFO = Gauge(
     "faultline_model_info",
     "1 for the model currently loaded by this pod",
