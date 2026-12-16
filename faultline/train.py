@@ -54,10 +54,18 @@ def build_pipeline(params: TrainParams) -> Pipeline:
     return Pipeline([("model", model)])
 
 
-def train(splits: Splits, params: TrainParams | None = None) -> TrainResult:
+def train(
+    splits: Splits, params: TrainParams | None = None, shuffle_labels: bool = False
+) -> TrainResult:
+    """Fit and evaluate. shuffle_labels=True prepares fault #1 (bad-model): the labels are
+    permuted, so the model learns nothing real, but it still loads and serves normally.
+    Validation always uses the true labels."""
     params = params or TrainParams()
     pipe = build_pipeline(params)
-    pipe.fit(splits.train[FEATURES], splits.train[TARGET])
+    y_train = splits.train[TARGET].to_numpy()
+    if shuffle_labels:
+        y_train = np.random.default_rng(params.seed).permutation(y_train)
+    pipe.fit(splits.train[FEATURES], y_train)
 
     y_valid = splits.valid[TARGET].to_numpy()
     pred = np.clip(pipe.predict(splits.valid[FEATURES]), 0, None)
@@ -69,7 +77,8 @@ def train(splits: Splits, params: TrainParams | None = None) -> TrainResult:
         "n_train": float(len(splits.train)),
         "n_valid": float(len(splits.valid)),
     }
-    return TrainResult(pipeline=pipe, metrics=metrics, params=params.as_dict())
+    run_params = {**params.as_dict(), "shuffle_labels": shuffle_labels}
+    return TrainResult(pipeline=pipe, metrics=metrics, params=run_params)
 
 
 def save_local(result: TrainResult, path: Path) -> Path:
@@ -117,4 +126,12 @@ def log_and_register(
         client = mlflow.MlflowClient()
         versions = client.search_model_versions(f"name='{model_name}'")
         version = max(int(v.version) for v in versions)
+    # Mark fault versions on the version itself, so the registry UI shows them as bad.
+    fault = run_tags.get("faultline_fault")
+    if fault:
+        client = mlflow.MlflowClient()
+        client.set_model_version_tag(model_name, str(version), "faultline_fault", fault)
+        client.update_model_version(
+            model_name, str(version), description=f"FaultLine fault: {fault}. Do not promote."
+        )
     return str(version)

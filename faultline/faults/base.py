@@ -9,6 +9,8 @@ from typing import Any, ClassVar, Literal
 
 Target = Literal["traffic", "registry", "cluster"]
 
+REQUIRED = object()  # Param default meaning "must be given with -p"
+
 _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off"}
 
@@ -57,14 +59,25 @@ class Fault(ABC):
         resolved = {k: p.default for k, p in self.params.items()}
         for key, value in raw.items():
             resolved[key] = self.params[key].parse(key, value)
+        missing = sorted(k for k, v in resolved.items() if v is REQUIRED)
+        if missing:
+            raise ValueError(
+                f"missing required parameter(s) {missing}; pass them with -p key=value"
+            )
         self.check(resolved)
         return resolved
 
     def check(self, params: dict[str, Any]) -> None:  # noqa: B027 (optional hook)
         """Cross-parameter validation; raise ValueError on bad combinations."""
 
-    def on_inject(self, params: dict[str, Any]) -> None:  # noqa: B027
-        """Side effects when the fault starts (cluster and registry faults)."""
+    # Shown by `faultline faults`: what to run before this fault can be injected.
+    prepare_hint: ClassVar[str] = ""
+
+    def on_inject(self, params: dict[str, Any]) -> dict[str, Any] | None:  # noqa: B027
+        """Side effects when the fault starts (cluster and registry faults).
+
+        May return extra state (e.g. what to restore) that is stored with the fault and
+        passed back to on_clear."""
 
     def on_clear(self, params: dict[str, Any]) -> None:  # noqa: B027
         """Undo the side effects of on_inject."""

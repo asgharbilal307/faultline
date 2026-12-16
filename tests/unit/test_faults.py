@@ -92,14 +92,16 @@ def test_event_log_is_one_json_object_per_line(store):
 def test_catalog_has_all_eight_faults_numbered_in_order():
     assert [f.number for f in faults.CATALOG.values()] == list(range(1, 9))
     assert {n for n, f in faults.CATALOG.items() if f.implemented} == {
+        "bad-model",
         "schema-change",
         "input-drift",
+        "corrupt-model",
     }
 
 
 def test_planned_and_unknown_faults_are_rejected(store):
     with pytest.raises(ValueError, match="not implemented"):
-        faults.inject(store, "bad-model", {})
+        faults.inject(store, "stale-features", {})
     with pytest.raises(ValueError, match="unknown fault"):
         faults.inject(store, "nope", {})
 

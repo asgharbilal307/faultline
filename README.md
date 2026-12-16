@@ -5,8 +5,9 @@ failures (the kind where the service stays up but predicts wrong) and automates 
 
 **Status:** Phase 2 in progress. Phase 1 platform is done: a model trained in-cluster is
 registered in MLflow, served by FastAPI, scraped by Prometheus, and released as an Argo
-Rollouts canary. Phase 2 adds a traffic generator with delayed labels and the first two
-faults (schema change, input drift), controlled by `faultline inject` and `clear`.
+Rollouts canary. Phase 2 adds a traffic generator with delayed labels and the first four
+faults, controlled by `faultline inject` and `clear`: schema change and input drift
+(through the traffic) and a bad or corrupt model version (through the registry and a canary).
 
 ## What runs where
 

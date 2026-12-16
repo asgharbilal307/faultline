@@ -146,6 +146,49 @@ request at status `ok`; only the "Mean absolute error on delayed labels" panel m
 All state lives in `runs/` (`active.json`, `events.jsonl`). Delete the folder to start a
 fresh run.
 
+## 9. Registry faults: bad model (#1) and corrupt model (#7)
+
+Both work the same way: a bad version is **prepared** in the registry first, then
+`inject` rolls it out as a canary. The inject time in the event log is the moment the
+rollout starts, not the minutes spent preparing.
+
+Before injecting, the rollout must be **Healthy** (fully promoted). Check with `make status`.
+
+**Fault #1, bad model.** Train on shuffled labels; note the registered version it prints:
+
+```bash
+make train ARGS="--shuffle-labels"        # e.g. registers version 3, tagged faultline_fault=bad-model
+faultline inject bad-model -p version=3   # 1 of 4 pods switches; rollout pauses at 25%
+```
+
+With traffic running, about a quarter of the answers now say `version 3`. They are all HTTP
+200 and the pod is Ready. On the dashboard, the "Mean absolute error on delayed labels" line
+for version 3 rises far above the stable one, about `label-delay` seconds later.
+
+```bash
+faultline clear bad-model                 # MODEL_URI back to the stable version
+```
+
+Argo Rollouts treats that as a rollback to stable and skips the canary steps, so the rollout
+returns to Healthy within seconds.
+
+**Fault #7, corrupt model (control).** This needs MLflow on localhost:5000:
+
+```bash
+kubectl --context kind-faultline -n faultline port-forward svc/mlflow 5000:5000   # separate terminal
+faultline prepare corrupt-model --from-version 2   # copies version 2, truncates its model file
+faultline inject corrupt-model -p version=4        # use the version prepare printed
+make status                                        # canary pod stays 0/1 Ready
+faultline clear corrupt-model
+```
+
+The canary pod downloads the model, fails to load it, and stays unready, so the Service
+never sends it traffic. Users see no errors. That is why #7 is a control case: Kubernetes
+readiness already handles it, and the benchmark should show zero bad predictions for it.
+
+The registry keeps fault versions. They are tagged `faultline_fault` and described as
+"Do not promote" in MLflow, so they are easy to tell apart from real releases.
+
 ## Troubleshooting
 
 | Symptom | Likely cause and fix |
@@ -155,6 +198,7 @@ fresh run.
 | MLflow answers 403 | A request used a host name not in `--allowed-hosts` (deploy/mlflow/Dockerfile) |
 | Pods `Pending` | Not enough memory for the node. Raise the WSL memory cap or close other apps |
 | `kubectl top` fails | metrics-server needs a minute after install |
+| `inject bad-model` says the rollout is Paused or Progressing | A canary is in progress. `make promote` or `make abort` first, or clear the active fault |
 | Traffic shows `net_err` rising | The port-forward to the model server stopped; restart it |
 
 Start over at any time with `make down && make cluster`.

@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from faultline.faults.base import Fault, Param, PlannedFault, TrafficFault
+from faultline.faults.registry import BadModel, CorruptModel
 from faultline.faults.state import FaultStateError, FaultStore
 from faultline.faults.traffic import InputDrift, SchemaChange
 
@@ -18,13 +19,13 @@ def _planned(number: int, name: str, summary: str, target: str) -> type[PlannedF
 
 
 _CLASSES: list[type[Fault]] = [
-    _planned(1, "bad-model", "Register a model trained on shuffled labels", "registry"),
+    BadModel,
     SchemaChange,
     _planned(3, "stale-features", "Stop the feature updater job", "cluster"),
     InputDrift,
     _planned(5, "train-serve-skew", "Serve with a different preprocessing step", "registry"),
     _planned(6, "memory-leak", "Leak memory slowly in the model server", "cluster"),
-    _planned(7, "corrupt-model", "Truncate the model artifact (control)", "registry"),
+    CorruptModel,
     _planned(8, "slow-dependency", "Delay network traffic with Chaos Mesh (control)", "cluster"),
 ]
 
@@ -45,8 +46,8 @@ def inject(store: FaultStore, name: str, raw_params: dict[str, str]) -> dict[str
     params = fault.resolve(raw_params)
     if name in store.active():
         raise FaultStateError(f"fault '{name}' is already active; clear it first")
-    fault.on_inject(params)
-    return store.activate(name, params)
+    state = fault.on_inject(params) or {}
+    return store.activate(name, {**params, **state})
 
 
 def clear(store: FaultStore, name: str) -> dict[str, Any]:

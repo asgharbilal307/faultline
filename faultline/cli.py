@@ -16,6 +16,7 @@ import typer
 
 from faultline import data as data_mod
 from faultline import faults as faults_mod
+from faultline.faults.base import REQUIRED
 
 app = typer.Typer(help="FaultLine: ML fault injection and recovery benchmark", no_args_is_help=True)
 
@@ -69,6 +70,9 @@ def train_cmd(
         None, envvar="MLFLOW_TRACKING_URI", help="MLflow server, required with --register"
     ),
     out: Path = typer.Option(Path("artifacts/model.joblib"), help="Local copy of the model"),
+    shuffle_labels: bool = typer.Option(
+        False, help="Prepare fault #1: train on shuffled labels (a deliberately bad model)"
+    ),
 ) -> None:
     """Train the reference model, save it locally and optionally register it."""
     # Imported here so fault commands start fast (scikit-learn takes about a second to load).
@@ -78,15 +82,16 @@ def train_cmd(
     params = TrainParams(
         max_iter=max_iter, learning_rate=learning_rate, max_leaf_nodes=max_leaf_nodes, seed=seed
     )
-    result = train(splits, params)
+    result = train(splits, params, shuffle_labels=shuffle_labels)
     save_local(result, out)
     summary: dict[str, object] = {"metrics": result.metrics, "local_model": str(out)}
+    tags = {"synthetic": str(synthetic).lower()}
+    if shuffle_labels:
+        tags["faultline_fault"] = "bad-model"
     if register:
         if not tracking_uri:
             raise typer.BadParameter("--register needs --tracking-uri or MLFLOW_TRACKING_URI")
-        summary["registered_version"] = log_and_register(
-            result, splits, tracking_uri, tags={"synthetic": str(synthetic).lower()}
-        )
+        summary["registered_version"] = log_and_register(result, splits, tracking_uri, tags=tags)
     typer.echo(json.dumps(summary, indent=2))
 
 
@@ -114,8 +119,11 @@ def list_faults(state_dir: Path = STATE_DIR) -> None:
         if fault.implemented:
             for pname, p in fault.params.items():
                 choices = f" one of {list(p.choices)}" if p.choices else ""
-                setting = f"{pname}={p.default}"
+                default = "<required>" if p.default is REQUIRED else p.default
+                setting = f"{pname}={default}"
                 typer.echo(f"      {setting:<22} {p.help}{choices}")
+            if fault.prepare_hint:
+                typer.echo(f"      prepare first: {fault.prepare_hint}")
 
 
 @app.command("inject")
@@ -127,7 +135,7 @@ def inject_cmd(
     """Start a fault and record the exact time in the event log."""
     try:
         event = faults_mod.inject(faults_mod.FaultStore(state_dir), name, _parse_params(param))
-    except (ValueError, faults_mod.FaultStateError) as exc:
+    except (ValueError, RuntimeError) as exc:
         _fail(exc)
     typer.echo(json.dumps(event))
 
@@ -147,12 +155,34 @@ def clear_cmd(
             events = [faults_mod.clear(store, name)]
         else:
             raise ValueError("give a fault name or --all")
-    except (ValueError, faults_mod.FaultStateError) as exc:
+    except (ValueError, RuntimeError) as exc:
         _fail(exc)
     for event in events:
         typer.echo(json.dumps(event))
     if not events:
         typer.echo("no active faults")
+
+
+@app.command("prepare")
+def prepare_cmd(
+    name: str = typer.Argument(..., help="Fault to prepare: corrupt-model"),
+    from_version: int = typer.Option(..., help="Registered version to copy and corrupt"),
+    tracking_uri: str = typer.Option(
+        "http://localhost:5000", envvar="MLFLOW_TRACKING_URI", help="MLflow (port-forward)"
+    ),
+) -> None:
+    """Create what a registry fault needs before it can be injected."""
+    if name != "corrupt-model":
+        hint = faults_mod.get(name).prepare_hint if name in faults_mod.CATALOG else ""
+        _fail(ValueError(f"nothing to prepare for '{name}' here{'; ' + hint if hint else ''}"))
+    from faultline.faults.prepare import make_corrupt_version
+
+    try:
+        version = make_corrupt_version(tracking_uri, from_version)
+    except Exception as exc:  # MLflow raises many types; show the message, not a traceback
+        _fail(exc)
+    typer.echo(f"registered corrupt version {version} (copy of {from_version})")
+    typer.echo(f"inject with: faultline inject corrupt-model -p version={version}")
 
 
 @app.command("events")
