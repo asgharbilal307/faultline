@@ -49,20 +49,37 @@ class FaultStore:
         active = self.active()
         if name in active:
             raise FaultStateError(f"fault '{name}' is already active; clear it first")
+
         event = self._event("inject", name, params)
         active[name] = {"params": params, "since": event["ts"]}
+
         self._write_active(active)
-        self._append(event)
+        try:
+            self._append(event)
+        except Exception:
+            # Restore the previous active state if event logging fails.
+            self._write_active({key: value for key, value in active.items() if key != name})
+            raise
+
         return event
 
     def deactivate(self, name: str) -> dict[str, Any]:
         active = self.active()
         if name not in active:
             raise FaultStateError(f"fault '{name}' is not active")
+
+        previous = dict(active)
         params = active.pop(name)["params"]
         event = self._event("clear", name, params)
+
         self._write_active(active)
-        self._append(event)
+        try:
+            self._append(event)
+        except Exception:
+            # Restore the fault if event logging fails.
+            self._write_active(previous)
+            raise
+
         return event
 
     def events(self) -> list[dict[str, Any]]:
@@ -91,5 +108,5 @@ class FaultStore:
 
     def _append(self, event: dict[str, Any]) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
-        with self.events_path.open("a") as f:
-            f.write(json.dumps(event, sort_keys=True) + "\n")
+        with self.events_path.open("a") as file:
+            file.write(json.dumps(event, sort_keys=True) + "\n")

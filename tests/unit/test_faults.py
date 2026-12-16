@@ -50,7 +50,7 @@ def test_inject_and_clear_are_logged_with_timestamps(store):
     assert [e["event"] for e in events] == ["inject", "clear"]
     assert events[0]["ts"] == "2026-12-14T09:00:01.500+00:00"
     assert events[1]["unix"] - events[0]["unix"] == pytest.approx(1.5)
-    assert events[0]["params"]["factor"] == 0.3  # parsed, not the raw string
+    assert events[0]["params"]["factor"] == 0.3
 
 
 def test_double_inject_and_clearing_inactive_fault_fail(store):
@@ -59,7 +59,7 @@ def test_double_inject_and_clearing_inactive_fault_fail(store):
         faults.inject(store, "schema-change", {})
     with pytest.raises(FaultStateError, match="not active"):
         faults.clear(store, "input-drift")
-    assert len(store.events()) == 1  # failed calls leave no event
+    assert len(store.events()) == 1
 
 
 def test_clear_all(store):
@@ -69,6 +69,35 @@ def test_clear_all(store):
     assert {e["fault"] for e in events} == {"schema-change", "input-drift"}
     assert store.active() == {}
     assert faults.clear_all(store) == []
+
+
+def test_activate_rolls_back_when_event_logging_fails(store, monkeypatch):
+    def fail_append(event):
+        raise OSError("simulated event log failure")
+
+    monkeypatch.setattr(store, "_append", fail_append)
+
+    with pytest.raises(OSError, match="event log failure"):
+        faults.inject(store, "input-drift", {})
+
+    assert store.active() == {}
+    assert store.events() == []
+
+
+def test_deactivate_rolls_back_when_event_logging_fails(store, monkeypatch):
+    faults.inject(store, "input-drift", {})
+    original_active = store.active()
+
+    def fail_append(event):
+        raise OSError("simulated event log failure")
+
+    monkeypatch.setattr(store, "_append", fail_append)
+
+    with pytest.raises(OSError, match="event log failure"):
+        faults.clear(store, "input-drift")
+
+    assert store.active() == original_active
+    assert [event["event"] for event in store.events()] == ["inject"]
 
 
 def test_corrupt_state_file_is_reported(store):

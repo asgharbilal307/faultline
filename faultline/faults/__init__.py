@@ -14,7 +14,12 @@ from faultline.faults.traffic import InputDrift, SchemaChange
 
 
 def _planned(number: int, name: str, summary: str, target: str) -> type[PlannedFault]:
-    attrs: dict[str, Any] = {"number": number, "name": name, "summary": summary, "target": target}
+    attrs: dict[str, Any] = {
+        "number": number,
+        "name": name,
+        "summary": summary,
+        "target": target,
+    }
     return type(f"Planned_{name.replace('-', '_')}", (PlannedFault,), attrs)
 
 
@@ -43,18 +48,39 @@ def inject(store: FaultStore, name: str, raw_params: dict[str, str]) -> dict[str
     fault = get(name)
     if not fault.implemented:
         raise ValueError(f"fault '{name}' is planned but not implemented yet")
+
     params = fault.resolve(raw_params)
+
     if name in store.active():
         raise FaultStateError(f"fault '{name}' is already active; clear it first")
+
     state = fault.on_inject(params) or {}
-    return store.activate(name, {**params, **state})
+    stored_params = {**params, **state}
+
+    try:
+        return store.activate(name, stored_params)
+    except Exception as activation_error:
+        try:
+            # Compensate for external changes made during fault injection.
+            fault.on_clear(stored_params)
+        except Exception as rollback_error:
+            raise FaultStateError(
+                f"Failed to record fault '{name}' and rollback also failed. "
+                f"Activation error: {activation_error}. "
+                f"Rollback error: {rollback_error}. "
+                "Manual recovery may be required."
+            ) from rollback_error
+
+        raise
 
 
 def clear(store: FaultStore, name: str) -> dict[str, Any]:
     fault = get(name)
     active = store.active()
+
     if name not in active:
         raise FaultStateError(f"fault '{name}' is not active")
+
     fault.on_clear(active[name]["params"])
     return store.deactivate(name)
 
@@ -67,9 +93,11 @@ def active_traffic_faults(store: FaultStore) -> list[tuple[TrafficFault, dict[st
     """Active faults the traffic generator must apply, in catalog order."""
     active = store.active()
     out = []
+
     for name, fault in CATALOG.items():
         if name in active and isinstance(fault, TrafficFault):
             out.append((fault, active[name]["params"]))
+
     return sorted(out, key=lambda pair: pair[0].apply_order)
 
 

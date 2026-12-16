@@ -123,6 +123,41 @@ def test_kubectl_failure_records_no_event(store, monkeypatch):
     assert store.active() == {} and store.events() == []
 
 
+def test_inject_restores_model_uri_when_state_recording_fails(kube, store, monkeypatch):
+    def fail_activate(name, params):
+        raise OSError("simulated state recording failure")
+
+    monkeypatch.setattr(store, "activate", fail_activate)
+
+    with pytest.raises(OSError, match="state recording failure"):
+        faults.inject(store, "bad-model", {"version": "5"})
+
+    assert kube.model_uri() == "models:/bike-demand/2"
+    assert len(kube.patches()) == 2
+    assert store.active() == {}
+    assert store.events() == []
+
+
+def test_inject_reports_manual_recovery_if_rollback_fails(kube, store, monkeypatch):
+    fault = faults.CATALOG["bad-model"]
+
+    def fail_activate(name, params):
+        raise OSError("simulated state recording failure")
+
+    def fail_clear(params):
+        raise K8sError("simulated rollback failure")
+
+    monkeypatch.setattr(store, "activate", fail_activate)
+    monkeypatch.setattr(fault, "on_clear", fail_clear)
+
+    with pytest.raises(FaultStateError, match="Manual recovery may be required"):
+        faults.inject(store, "bad-model", {"version": "5"})
+
+    assert kube.model_uri() == "models:/bike-demand/5"
+    assert store.active() == {}
+    assert store.events() == []
+
+
 def test_model_uri_is_found_by_name_not_position(kube):
     # MODEL_URI is the second variable in the fake; the patch must target index 1.
     client = RolloutClient(context="kind-faultline", namespace="faultline", runner=kube)
