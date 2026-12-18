@@ -1,3 +1,4 @@
+
 # Template used by scripts/train.sh. __JOB_NAME__ and __TRAIN_ARGS__ are filled in by the script.
 # Training runs inside the cluster with the same image as the model server (ADR-003).
 apiVersion: batch/v1
@@ -20,7 +21,14 @@ spec:
         - name: train
           image: faultline/model-server:dev
           imagePullPolicy: IfNotPresent
-          command: ["faultline", "train", "--register", "--out", "/tmp/model.joblib"]
+          command:
+            - python
+            - -m
+            - faultline.cli
+            - train
+            - --register
+            - --out
+            - /tmp/model.joblib
           args: [__TRAIN_ARGS__]
           env:
             - name: MLFLOW_TRACKING_URI
